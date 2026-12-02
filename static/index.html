@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Real-time weather predictor</title>
+<style>
+  body { font-family: -apple-system, sans-serif; max-width: 560px; margin: 60px auto; padding: 0 20px; color: #222; }
+  h1 { font-size: 20px; font-weight: 600; }
+  .card { border: 1px solid #ddd; border-radius: 10px; padding: 24px; margin-top: 20px; }
+  .big { font-size: 42px; font-weight: 600; margin: 8px 0; }
+  .label { color: #777; font-size: 13px; text-transform: uppercase; letter-spacing: 0.03em; }
+  .row { display: flex; justify-content: space-between; margin-top: 16px; padding-top: 16px; border-top: 1px solid #eee; }
+  .stamp { color: #999; font-size: 12px; margin-top: 20px; }
+  .rain-yes { color: #185FA5; }
+  .rain-no { color: #888; }
+</style>
+</head>
+<body>
+  <h1 id="title">Real-time weather predictor</h1>
+  <div class="card" id="card">
+    <div class="label">Loading prediction...</div>
+  </div>
+  <div class="stamp" id="stamp"></div>
+
+  <h2 style="font-size:15px;font-weight:600;margin-top:36px;">Accuracy track record</h2>
+  <div class="card" id="accuracy-card">
+    <div class="label">Loading history...</div>
+  </div>
+
+<script>
+async function refresh() {
+  try {
+    const res = await fetch('/predict');
+    const d = await res.json();
+    document.getElementById('title').textContent = `Weather predictor — ${d.location}`;
+    document.getElementById('card').innerHTML = `
+      <div class="label">Predicted max temp for ${d.prediction_for}</div>
+      <div class="big">${d.predicted_temp_max}°C</div>
+      <div class="row">
+        <div>
+          <div class="label">Rain chance</div>
+          <div class="${d.rain_predicted ? 'rain-yes' : 'rain-no'}" style="font-size:22px;font-weight:600">
+            ${(d.rain_probability * 100).toFixed(0)}%
+          </div>
+        </div>
+        <div>
+          <div class="label">Last observed (${d.as_of})</div>
+          <div style="font-size:22px;font-weight:600">${d.last_observed_temp_max}°C</div>
+        </div>
+      </div>
+    `;
+    document.getElementById('stamp').textContent = `Updated ${new Date(d.generated_at).toLocaleTimeString()} — refreshes every 5 min`;
+  } catch (e) {
+    document.getElementById('card').innerHTML = `<div class="label">Error loading prediction</div>`;
+  }
+}
+async function refreshAccuracy() {
+  try {
+    const res = await fetch('/accuracy');
+    const d = await res.json();
+    const card = document.getElementById('accuracy-card');
+
+    if (d.n_scored === 0) {
+      card.innerHTML = `<div class="label">No scored predictions yet — run daily_log.py for a few days to build up a track record.</div>`;
+      return;
+    }
+
+    const maxErr = Math.max(...d.history.map(h => h.temp_error), 1);
+    const bars = d.history.map(h => {
+      const heightPct = Math.max(6, (h.temp_error / maxErr) * 100);
+      const color = h.rain_correct ? '#5DCAA5' : '#F0997B';
+      return `<div title="${h.date}: predicted ${h.predicted_temp_max}°C, actual ${h.actual_temp_max}°C"
+                   style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;">
+                <div style="width:100%;max-width:14px;height:${heightPct}px;background:${color};border-radius:2px;"></div>
+              </div>`;
+    }).join('');
+
+    card.innerHTML = `
+      <div class="row" style="border-top:none;margin-top:0;padding-top:0;">
+        <div>
+          <div class="label">Avg temp error (${d.n_scored} days)</div>
+          <div style="font-size:22px;font-weight:600">${d.avg_temp_error}°C</div>
+        </div>
+        <div>
+          <div class="label">Rain accuracy</div>
+          <div style="font-size:22px;font-weight:600">${(d.rain_accuracy * 100).toFixed(0)}%</div>
+        </div>
+      </div>
+      <div style="display:flex;align-items:flex-end;gap:3px;height:60px;margin-top:20px;">${bars}</div>
+      <div class="label" style="margin-top:8px;">bar height = temp error that day, green = rain call correct</div>
+    `;
+  } catch (e) {
+    document.getElementById('accuracy-card').innerHTML = `<div class="label">Error loading accuracy history</div>`;
+  }
+}
+refresh();
+refreshAccuracy();
+setInterval(refresh, 5 * 60 * 1000);
+</script>
+</body>
+</html>
